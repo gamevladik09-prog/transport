@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Транспорт Комсомольск</title>
+<link rel="stylesheet" href="https://unpkg.com" />
+<script src="https://unpkg.com"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body, html { width: 100%; height: 100%; overflow: hidden; background: #e5e3df; }
+  #map { width: 100%; height: 100%; z-index: 1; }
+
+  /* Верхняя панель */
+  .top-bar {
+    position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000;
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(255, 255, 255, 0.95); padding: 10px 14px;
+    border-radius: 14px; box-shadow: 0 4px 15px rgba(0,0,0,0.12);
+  }
+  .title { font-weight: 700; font-size: 16px; color: #222; }
+  .speed-btn {
+    background: #ffcc00; border: none; padding: 6px 12px; border-radius: 10px;
+    font-weight: 700; font-size: 13px; color: #000; cursor: pointer;
+  }
+  .speed-btn.fast { background: #ff5722; color: #fff; }
+
+  /* Нижняя шторка как в Яндекс Картах */
+  .bottom-sheet {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 1000;
+    background: #fff; border-radius: 20px 20px 0 0;
+    padding: 16px 18px 24px; box-shadow: 0 -4px 20px rgba(0,0,0,0.15);
+    transform: translateY(100%); transition: transform 0.25s ease-out;
+  }
+  .bottom-sheet.open { transform: translateY(0); }
+  .sheet-handle {
+    width: 40px; height: 4px; background: #ddd; border-radius: 2px;
+    margin: 0 auto 12px;
+  }
+  .sheet-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .sheet-title { font-size: 18px; font-weight: 700; color: #111; }
+  .close-btn {
+    background: #f0f0f0; border: none; width: 28px; height: 28px;
+    border-radius: 50%; font-size: 16px; font-weight: bold; color: #555;
+  }
+  .arrival-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid #f2f2f2;
+  }
+  .arrival-row:last-child { border-bottom: none; }
+  .route-badge {
+    display: inline-block; padding: 4px 10px; border-radius: 8px;
+    color: #fff; font-weight: 700; font-size: 14px; margin-right: 10px;
+  }
+  .r-75 { background: #28a745; }
+  .r-92 { background: #007bff; }
+  .dest-text { font-size: 13px; color: #666; }
+  .time-text { font-weight: 700; font-size: 15px; color: #111; }
+
+  /* Иконки на карте */
+  .bus-marker {
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 800; font-size: 12px;
+    border-radius: 50%; border: 2px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+  }
+  .stop-marker {
+    width: 14px; height: 14px; background: #fff;
+    border: 3px solid #333; border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="title">п. Комсомольск • Транспорт</div>
+  <button class="speed-btn" id="speedBtn" onclick="toggleSpeed()">Скорость: 1x</button>
+</div>
+
+<div id="map"></div>
+
+<div class="bottom-sheet" id="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-header">
+    <div class="sheet-title" id="sheetTitle">Остановка</div>
+    <button class="close-btn" onclick="closeSheet()">✕</button>
+  </div>
+  <div id="sheetContent"></div>
+</div>
+
+<script>
+  // Центр карты — поселок Комсомольск
+  const map = L.map('map', { zoomControl: false }).setView([54.633, 20.742], 14);
+  L.tileLayer('https://{s}://{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+
+  // Остановки вдоль трассы / ул. Центральной в Комсомольске
+  const stops = [
+    { id: 0, name: "ТРЦ Балтия Молл", coords: [54.6442, 20.7069] },
+    { id: 1, name: "ул. Ялтинская", coords: [54.6385, 20.7235] },
+    { id: 2, name: "Завод машин", coords: [54.6333, 20.7399] },
+    { id: 3, name: "ул. Центральная", coords: [54.6240, 20.7652] }
+  ];
+
+  // Рисуем линию маршрута
+  const routeCoords = stops.map(s => s.coords);
+  L.polyline(routeCoords, { color: '#28a745', weight: 6, opacity: 0.7 }).addTo(map);
+  L.polyline(routeCoords, { color: '#007bff', weight: 3, opacity: 0.85, dashArray: '8, 8' }).addTo(map);
+
+  // Добавляем маркеры остановок
+  stops.forEach(stop => {
+    const icon = L.divIcon({ className: 'stop-marker', iconSize: [14, 14], iconAnchor: [7, 7] });
+    const marker = L.marker(stop.coords, { icon }).addTo(map);
+    marker.on('click', () => openStopSheet(stop));
+  });
+
+  // Автобусы (progress от 0 до 3 — индекс сегмента между остановками)
+  let buses = [
+    { id: '75-1', route: '75', color: '#28a745', pos: 0.1, dir: 1, speed: 0.0025 },
+    { id: '75-2', route: '75', color: '#28a745', pos: 2.2, dir: -1, speed: 0.0025 },
+    { id: '92-1', route: '92', color: '#007bff', pos: 1.1, dir: 1, speed: 0.0022 },
+    { id: '92-2', route: '92', color: '#007bff', pos: 2.8, dir: -1, speed: 0.0022 }
+  ];
+
+  let speedMultiplier = 1;
+  const busMarkers = {};
+
+  buses.forEach(bus => {
+    const icon = L.divIcon({
+      className: 'bus-marker',
+      html: `<div style="background:${bus.color};width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">${bus.route}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+    const m = L.marker(getCoordsByPos(bus.pos), { icon }).addTo(map);
+    m.on('click', () => openBusSheet(bus));
+    busMarkers[bus.id] = m;
+  });
+
+  function getCoordsByPos(pos) {
+    const maxIdx = stops.length - 1;
+    if (pos <= 0) return stops[0].coords;
+    if (pos >= maxIdx) return stops[maxIdx].coords;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const p1 = stops[idx].coords;
+    const p2 = stops[idx + 1].coords;
+    return [
+      p1[0] + (p2[0] - p1[0]) * frac,
+      p1[1] + (p2[1] - p1[1]) * frac
+    ];
+  }
+
+  // Анимация движения
+  setInterval(() => {
+    const maxIdx = stops.length - 1;
+    buses.forEach(bus => {
+      bus.pos += bus.dir * bus.speed * speedMultiplier;
+      if (bus.pos >= maxIdx) { bus.pos = maxIdx; bus.dir = -1; }
+      if (bus.pos <= 0) { bus.pos = 0; bus.dir = 1; }
+      busMarkers[bus.id].setLatLng(getCoordsByPos(bus.pos));
+    });
+    if (currentStop !== null) renderStopArrivals(currentStop);
+  }, 100);
+
+  function toggleSpeed() {
+    const btn = document.getElementById('speedBtn');
+    if (speedMultiplier === 1) {
+      speedMultiplier = 5;
+      btn.textContent = 'Скорость: 5x';
+      btn.classList.add('fast');
+    } else {
+      speedMultiplier = 1;
+      btn.textContent = 'Скорость: 1x';
+      btn.classList.remove('fast');
+    }
+  }
+
+  let currentStop = null;
+
+  function openStopSheet(stop) {
+    currentStop = stop;
+    document.getElementById('sheetTitle').textContent = stop.name;
+    renderStopArrivals(stop);
+    document.getElementById('sheet').classList.add('open');
+  }
+
+  function renderStopArrivals(stop) {
+    const maxIdx = stops.length - 1;
+    let html = '';
+    buses.forEach(bus => {
+      let dist = 0;
+      if (bus.dir === 1 && bus.pos <= stop.id) dist = stop.id - bus.pos;
+      else if (bus.dir === -1 && bus.pos >= stop.id) dist = bus.pos - stop.id;
+      else if (bus.dir === 1 && bus.pos > stop.id) dist = (maxIdx - bus.pos) + (maxIdx - stop.id);
+      else dist = bus.pos + stop.id;
+
+      const mins = Math.max(1, Math.round((dist / bus.speed) * 0.1 / 60));
+      const dest = bus.dir === 1 ? stops[maxIdx].name : stops[0].name;
+
+      html += `
+        <div class="arrival-row">
+          <div>
+            <span class="route-badge r-${bus.route}">${bus.route}</span>
+            <span class="dest-text">до «${dest}»</span>
+          </div>
+          <div class="time-text">${mins <= 1 ? 'Прибывает' : mins + ' мин'}</div>
+        </div>
+      `;
+    });
+    document.getElementById('sheetContent').innerHTML = html;
+  }
+
+  function openBusSheet(bus) {
+    currentStop = null;
+    const maxIdx = stops.length - 1;
+    const dest = bus.dir === 1 ? stops[maxIdx].name : stops[0].name;
+    document.getElementById('sheetTitle').textContent = `Автобус № ${bus.route}`;
+    document.getElementById('sheetContent').innerHTML = `
+      <div class="arrival-row">
+        <span class="dest-text">Направление</span>
+        <span class="time-text">до «${dest}»</span>
+      </div>
+      <div class="arrival-row">
+        <span class="dest-text">Статус</span>
+        <span class="time-text" style="color:#28a745">На линии</span>
+      </div>
+    `;
+    document.getElementById('sheet').classList.add('open');
+  }
+
+  function closeSheet() {
+    currentStop = null;
+    document.getElementById('sheet').classList.remove('open');
+  }
+</script>
+</body>
+</html>
